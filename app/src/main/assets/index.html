@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>body{margin:0}</style>
+<title>贪吃蛇</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="手机上玩的贪吃蛇小游戏（Snake）。滑动或按方向键控制蛇吃果子，可开关穿墙、障碍物和音效，可选三档速度，支持暂停和最高分记录。绿色掌机风格的棋盘界面。">
+<style>
+/* 一屏布局：分数栏 / 方形棋盘 / 速度 / 方向键 */
+:root{--bg:#e9efe6;--fg:#17261b;--board:#c7d6b4;--cell:#bccca8;--snake:#24452c;--head:#122b19;--food:#c2362f;--btn:#fff;--muted:#56685a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1711;--fg:#e2eede;--board:#1a2a1e;--cell:#1f3124;--snake:#8fd16a;--head:#c4f29f;--food:#ff6b5e;--btn:#213327;--muted:#93a895;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1711;--fg:#e2eede;--board:#1a2a1e;--cell:#1f3124;--snake:#8fd16a;--head:#c4f29f;--food:#ff6b5e;--btn:#213327;--muted:#93a895;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,"PingFang SC",sans-serif;display:flex;flex-direction:column;gap:10px;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));user-select:none;-webkit-user-select:none;overflow:hidden}
+header,.speeds{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;max-width:440px;margin:0 auto}
+.score{font-size:13px;color:var(--muted)}
+.score b{display:block;font-size:26px;color:var(--fg);font-variant-numeric:tabular-nums}
+button{font:inherit;color:var(--fg);background:var(--btn);border:0;border-radius:12px;min-height:44px;padding:0 16px;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{transform:scale(.95)}
+button:focus-visible{outline:3px solid var(--food)}
+.speeds button{flex:1;min-height:36px}
+.speeds button[aria-pressed="true"]{background:var(--snake);color:var(--bg);font-weight:700}
+#wrap{flex:1;min-height:150px;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none}
+#box{position:relative}
+canvas{display:block;border-radius:10px}
+#over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:10px;background:color-mix(in srgb,var(--board) 82%,transparent)}
+#over h1{margin:0;font-size:28px}
+#over p{margin:0;font-size:14px}
+.pad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(2,56px);gap:8px;justify-content:center}
+.pad button{font-size:22px;padding:0}
+#u{grid-column:2;grid-row:1}#l{grid-column:1;grid-row:2}#d{grid-column:2;grid-row:2}#r{grid-column:3;grid-row:2}
+</style>
+<header>
+  <div class="score">得分<b id="s">0</b></div>
+  <div class="score">最高分<b id="h">0</b></div>
+  <button id="pause">暂停</button>
+</header>
+<div id="wrap"><div id="box"><canvas id="c" aria-label="贪吃蛇棋盘"></canvas>
+  <div id="over"><h1 id="t">贪吃蛇</h1><p id="m">滑动屏幕或按方向键控制</p><button id="go">开始游戏</button></div>
+</div></div>
+<div class="speeds">
+  <button id="wall" aria-pressed="false">穿墙</button>
+  <button id="rock" aria-pressed="false">障碍物</button>
+  <button id="snd" aria-pressed="true">音效</button>
+</div>
+<div class="speeds">
+  <button data-v="200" aria-pressed="false">慢速</button>
+  <button data-v="140" aria-pressed="true">中速</button>
+  <button data-v="90" aria-pressed="false">快速</button>
+</div>
+<div class="pad">
+  <button id="u" aria-label="上">▲</button><button id="l" aria-label="左">◀</button><button id="d" aria-label="下">▼</button><button id="r" aria-label="右">▶</button>
+</div>
+<script>
+const N=17,$=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d');
+let rocks=[],wrap=false,useRocks=false,sound=true,ac,bonus=null,bonusLeft=0,eaten=0,snake,dir,queue,food,score,state='ready',delay=140,timer,size=300,best=0;
+const bestKey=()=>'snakeBest'+(+wrap)+(+useRocks);
+function loadBest(){best=0;try{best=+localStorage.getItem(bestKey())||0}catch(e){}$('h').textContent=best}
+loadBest();
+function beep(notes,type){
+  if(!sound)return;
+  try{
+    ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+    notes.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.09;
+      o.type=type||'square';o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);
+      o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.13)});
+  }catch(e){}
+}
+const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
+function makeRocks(){
+  if(!useRocks)return[];
+  for(;;){
+    const list=[];
+    while(list.length<12){const p=[Math.random()*N|0,Math.random()*N|0];
+      if(Math.abs(p[1]-8)>1&&!list.some(q=>same(p,q)))list.push(p)}
+    // 保证所有空格连通，且没有死胡同
+    const free=(i,j)=>i>=0&&j>=0&&i<N&&j<N&&!list.some(q=>q[0]===i&&q[1]===j);
+    const near=(i,j)=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>[i+d[0],j+d[1]]).filter(p=>free(...p));
+    const seen=new Set(['8,8']),todo=[[8,8]];let dead=false;
+    while(todo.length){const n=near(...todo.pop());if(n.length<2)dead=true;
+      for(const p of n)if(!seen.has(''+p)){seen.add(''+p);todo.push(p)}}
+    if(!dead&&seen.size===N*N-list.length)return list;
+  }
+}
+function reset(){snake=[[8,8],[7,8],[6,8]];dir=[1,0];queue=[];score=0;eaten=0;bonus=null;$('s').textContent=0;rocks=makeRocks();food=null;place()}
+function freeCell(){const free=[];for(let i=0;i<N;i++)for(let j=0;j<N;j++){const q=[i,j];if(![...snake,...rocks,food,bonus].some(p=>same(p,q)))free.push(q)}return free.length?free[Math.random()*free.length|0]:null}
+function place(){food=null;food=freeCell()}
+function draw(){
+  const s=getComputedStyle(document.documentElement),v=n=>s.getPropertyValue(n).trim(),k=size/N;
+  x.fillStyle=v('--board');x.fillRect(0,0,size,size);
+  x.fillStyle=v('--cell');for(let i=0;i<N;i++)for(let j=0;j<N;j++)if((i+j)%2)x.fillRect(i*k,j*k,k,k);
+  snake.forEach((p,i)=>{x.fillStyle=v(i?'--snake':'--head');x.beginPath();(x.roundRect||x.rect).call(x,p[0]*k+1,p[1]*k+1,k-2,k-2,k*.3);x.fill()});
+  x.fillStyle=v('--muted');for(const p of rocks){x.beginPath();(x.roundRect||x.rect).call(x,p[0]*k+1,p[1]*k+1,k-2,k-2,k*.12);x.fill()}
+  if(bonus){x.fillStyle='#e8a317';x.beginPath();x.arc((bonus[0]+.5)*k,(bonus[1]+.5)*k,k*(bonusLeft>10||bonusLeft%2?.46:.3),0,7);x.fill()}
+  const h=snake[0];x.fillStyle=v('--board');
+  for(const t of[-1,1]){x.beginPath();x.arc((h[0]+.5+dir[0]*.18-dir[1]*t*.2)*k,(h[1]+.5+dir[1]*.18+dir[0]*t*.2)*k,k*.1,0,7);x.fill()}
+  if(food){x.fillStyle=v('--food');x.beginPath();x.arc((food[0]+.5)*k,(food[1]+.5)*k,k*.38,0,7);x.fill()}
+}
+function show(title,msg,btn){$('t').textContent=title;$('m').textContent=msg;$('go').textContent=btn;$('over').hidden=false;$('over').style.display=''}
+function hide(){$('over').hidden=true;$('over').style.display='none'}
+function addScore(n){
+  score+=n;$('s').textContent=score;
+  if(score>best){best=score;$('h').textContent=best;try{localStorage.setItem(bestKey(),best)}catch(e){}}
+  navigator.vibrate&&navigator.vibrate(20);
+}
+function step(){
+  if(queue.length)dir=queue.shift();
+  const h=[snake[0][0]+dir[0],snake[0][1]+dir[1]];
+  if(wrap){h[0]=(h[0]+N)%N;h[1]=(h[1]+N)%N}
+  const eat=same(h,food),gold=same(h,bonus);
+  const body=eat?snake:snake.slice(0,-1);
+  if(h[0]<0||h[1]<0||h[0]>=N||h[1]>=N||body.some(p=>same(p,h))||rocks.some(p=>same(p,h))){
+    beep([330,220,140],'sawtooth');navigator.vibrate&&navigator.vibrate(150);return end('游戏结束')}
+  snake.unshift(h);
+  if(!eat)snake.pop();
+  if(gold){bonus=null;addScore(5);beep([880,1175,1568])}
+  else if(bonus&&--bonusLeft<=0)bonus=null;
+  if(eat){
+    addScore(1);beep([660,990]);
+    place();if(!food){draw();return end('通关了！')}
+    if(++eaten%5===0&&!bonus){bonus=freeCell();bonusLeft=40}
+  }
+  draw();timer=setTimeout(step,delay);
+}
+function end(t){state='over';clearTimeout(timer);show(t,'本局得分 '+score,'再来一局')}
+function start(){if(state!=='paused'){reset();beep([523,784])}state='run';hide();draw();clearTimeout(timer);timer=setTimeout(step,delay)}
+function pause(){if(state!=='run')return;state='paused';clearTimeout(timer);show('已暂停','得分 '+score,'继续')}
+function turn(a,b){
+  if(state!=='run')return;
+  const last=queue.length?queue[queue.length-1]:dir;
+  if(queue.length<2&&(a?!last[0]:!last[1]))queue.push([a,b]);
+}
+const dirs={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]};
+for(const k in dirs){$(k).addEventListener('pointerdown',()=>turn(...dirs[k]));$(k).addEventListener('click',e=>{if(!e.detail)turn(...dirs[k])})}
+const keys={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',w:'u',s:'d',a:'l',d:'r'};
+addEventListener('keydown',e=>{if(keys[e.key]){e.preventDefault();turn(...dirs[keys[e.key]])}else if(e.code==='Space'){e.preventDefault();state==='run'?pause():start()}});
+let p0=null;const w=$('wrap');
+w.addEventListener('pointerdown',e=>{p0=[e.clientX,e.clientY]});
+w.addEventListener('pointermove',e=>{if(!p0)return;const a=e.clientX-p0[0],b=e.clientY-p0[1];if(Math.max(Math.abs(a),Math.abs(b))<20)return;Math.abs(a)>Math.abs(b)?turn(Math.sign(a),0):turn(0,Math.sign(b));p0=[e.clientX,e.clientY]});
+addEventListener('pointerup',()=>p0=null);addEventListener('pointercancel',()=>p0=null);
+$('go').onclick=start;$('pause').onclick=pause;window.pauseGame=pause;
+function option(id,apply){$(id).onclick=()=>{const on=$(id).getAttribute('aria-pressed')!=='true';$(id).setAttribute('aria-pressed',on);apply(on)}}
+function restart(){clearTimeout(timer);state='ready';reset();loadBest();draw();show('贪吃蛇','滑动屏幕或按方向键控制','开始游戏')}
+option('wall',on=>{wrap=on;restart()});
+option('rock',on=>{useRocks=on;restart()});
+option('snd',on=>{sound=on;beep([660])});
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{delay=+b.dataset.v;document.querySelectorAll('[data-v]').forEach(o=>o.setAttribute('aria-pressed',o===b))});
+document.addEventListener('visibilitychange',()=>document.hidden&&pause());
+function fit(){const n=Math.floor(Math.min(w.clientWidth,w.clientHeight,440));if(n<=0)return;size=n;const r=devicePixelRatio||1;c.width=c.height=n*r;c.style.width=c.style.height=n+'px';x.setTransform(r,0,0,r,0,0);draw()}
+reset();new ResizeObserver(fit).observe(w);fit();
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true});
+</script>
