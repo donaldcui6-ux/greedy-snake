@@ -23,11 +23,19 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      # === 方案 C 放在这里（替换掉原来的 chmod 和 ./gradlew assembleDebug）===
+      - name: Setup Gradle if gradlew is missing
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
-        run: ./gradle assembleDebug
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+      # ===============================================================
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
