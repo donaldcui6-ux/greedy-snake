@@ -51,7 +51,7 @@ header.show{transform:none;visibility:visible}
 </header>
 <div id="wrap"><div id="box"><canvas id="c" aria-label="贪吃蛇棋盘"></canvas>
   <div id="fx" role="status" hidden></div>
-  <div id="over"><h1 id="t">贪吃蛇</h1><p id="m">滑动控制方向<br>游戏中从屏幕顶部下拉可显示分数和暂停</p><button id="go">开始游戏</button>
+  <div id="over"><h1 id="t">贪吃蛇</h1><p id="m">按住屏幕拖动，蛇头转向任意角度<br>游戏中从屏幕顶部下拉可显示分数和暂停</p><button id="go">开始游戏</button>
 <p class="legend"><span style="color:#1565c0">◆ 蓝：减速</span>　<span style="color:#c4163f">◆ 红：缩短</span>　<span style="color:#7b24c4">◆ 紫：无敌</span></p>
 <div class="speeds">
   <button id="wall" aria-pressed="false">穿墙</button>
@@ -93,21 +93,35 @@ function grid(){
 }
 function makeRocks(){
   if(!useRocks)return[];
-  for(;;){
-    const list=[];
-    while(list.length<Math.round(W*H/17)){const p=[Math.random()*W|0,Math.random()*H|0];
-      if(Math.abs(p[1]-spawn()[1])>1&&!list.some(q=>same(p,q)))list.push(p)}
-    // 保证所有空格连通，且没有死胡同
-    const free=(i,j)=>i>=0&&j>=0&&i<W&&j<H&&!list.some(q=>q[0]===i&&q[1]===j);
-    const near=(i,j)=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>[i+d[0],j+d[1]]).filter(p=>free(...p));
-    const seen=new Set([''+spawn()]),todo=[spawn()];let dead=false;
-    while(todo.length){const n=near(...todo.pop());if(n.length<2)dead=true;
-      for(const p of n)if(!seen.has(''+p)){seen.add(''+p);todo.push(p)}}
-    if(!dead&&seen.size===W*H-list.length)return list;
-  }
+  const list=[],[sx,sy]=spawn(),n=Math.round(W*H/22);
+  for(let t=0;t<2000&&list.length<n;t++){const p=[Math.random()*W|0,Math.random()*H|0];
+    if((Math.abs(p[1]-sy)>2||Math.abs(p[0]-sx)>6)&&list.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>2.3))list.push(p)}
+  return list;
 }
-function reset(){const[sx,sy]=spawn();snake=[[sx,sy],[sx-1,sy],[sx-2,sy]];dir=[1,0];queue=[];score=0;tailPrev=[sx-3,sy];frac=1;meals=[];eaten=0;bonus=null;$('s').textContent=0;rocks=makeRocks();foods=[];gems=[];slowLeft=godLeft=cutLeft=0;delay=base;showFx();place();placeGems()}
-function freeCell(){const free=[];for(let i=0;i<W;i++)for(let j=0;j<H;j++){const q=[i,j];if(![...snake,...rocks,...foods,...gems,bonus].some(p=>same(p,q)))free.push(q)}return free.length?free[Math.random()*free.length|0]:null}
+/* 自由移动：坐标以格为单位，蛇头朝任意角度前进 */
+let head,ang=0,target=0,trail=[],len=3,bodyLen=2,travel=0,ticked=0;
+function reset(){
+  const[sx,sy]=spawn();head=[sx+.5,sy+.5];ang=target=0;len=3;bodyLen=2;travel=ticked=tick=0;
+  trail=[];for(let d=.1;d<=3;d+=.1)trail.push([head[0]-d,head[1]]);
+  dir=[1,0];score=0;meals=[];eaten=0;bonus=null;$('s').textContent=0;foods=[];gems=[];rocks=makeRocks();
+  slowLeft=godLeft=cutLeft=0;delay=base;showFx();snake=points();place();placeGems()}
+/* 从蛇头起每 1/8 格取一个点 */
+function points(){
+  const out=[head.slice()];let prev=head,need=.125,left=bodyLen;
+  for(const p of trail){
+    let d=Math.hypot(p[0]-prev[0],p[1]-prev[1]),from=prev;
+    while(d>=need&&left>=.125){const u=need/d;from=[from[0]+(p[0]-from[0])*u,from[1]+(p[1]-from[1])*u];out.push(from);d-=need;left-=.125;need=.125}
+    if(left<.125)break;need-=d;prev=p}
+  return out;
+}
+/* 两点距离（穿墙时按环形地图计算） */
+function gap(a,b){let dx=Math.abs(a[0]-b[0]),dy=Math.abs(a[1]-b[1]);if(wrap||godLeft>0){dx%=W;dy%=H;dx=Math.min(dx,W-dx);dy=Math.min(dy,H-dy)}return Math.hypot(dx,dy)}
+const mid=q=>[q[0]+.5,q[1]+.5];
+function freeCell(){
+  for(let n=0;n<300;n++){const q=[Math.random()*(W-1),Math.random()*(H-1)],m=mid(q);
+    if([...rocks,...foods,...gems,...(bonus?[bonus]:[])].every(o=>gap(m,mid(o))>1.3)&&snake.every((p,i)=>i%4||gap(m,p)>2))return q}
+  return null;
+}
 /* 宝石：[x,y,种类]，场上保持 5 颗；加分但不让蛇变长 */
 const GEMS=[{pts:2,c:['#d6f0ff','#2f9bff','#0b4f9e']},{pts:3,c:['#ffd9e2','#f0355f','#8c0f30']},{pts:5,c:['#f3e0ff','#a648f0','#511a8a']}];
 function placeGems(){while(gems.length<5){const p=freeCell();if(!p)break;const n=Math.random();gems.push([p[0],p[1],n<.6?0:n<.88?1:2])}}
@@ -131,7 +145,7 @@ function showFx(){
 }
 function power(type){
   if(type===0)slowLeft=40;
-  if(type===1){for(let i=0;i<3&&snake.length>3;i++)snake.pop();tailPrev=snake[snake.length-1];meals=[];cutLeft=10}
+  if(type===1){len=Math.max(3,len-3);bodyLen=Math.min(bodyLen,len-1);meals=[];cutLeft=10}
   if(type===2)godLeft=45;
 }
 /* 场上保持 8 只兔子 */
@@ -149,22 +163,7 @@ function makeGround(){
   for(let i=0;i<Math.round(W*H*.7);i++){const px=rnd(i+9)*size,py=rnd(i+19)*high;g.strokeStyle=['#5f7a2c','#7d9a3a','#466024'][i%3];
     for(let j=-1;j<2;j++){g.beginPath();g.moveTo(px,py);g.quadraticCurveTo(px+j*2,py-4,px+j*5,py-6-rnd(i+j)*4);g.stroke()}}
 }
-/* 沿格子中心生成平滑的身体曲线；穿墙时坐标连续展开 */
-function spine(k){
-  const near=(p,q)=>[p[0]-W*Math.round((p[0]-q[0])/W),p[1]-H*Math.round((p[1]-q[1])/H)];
-  const cells=[snake[0]];
-  for(let i=1;i<snake.length;i++)cells.push(near(snake[i],cells[i-1]));
-  const n=cells.length,lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
-  const tail=lerp(near(tailPrev,cells[n-1]),cells[n-1],frac);
-  const way=[lerp(cells[1],cells[0],frac),...cells.slice(1,n-1),tail];
-  const raw=[];
-  for(let i=0;i<way.length-1;i++){const d=Math.hypot(way[i+1][0]-way[i][0],way[i+1][1]-way[i][1]),m=Math.ceil(d*8);
-    for(let j=0;j<m;j++)raw.push(lerp(way[i],way[i+1],j/m))}
-  raw.push(way[way.length-1]);
-  return raw.map((p,i)=>{const w=Math.min(3,i,raw.length-1-i);let a=0,b=0;
-    for(let j=i-w;j<=i+w;j++){a+=raw[j][0];b+=raw[j][1]}
-    return[(a/(2*w+1)+.5)*k,(b/(2*w+1)+.5)*k]});
-}
+function spine(k){return snake.map(p=>[p[0]*k,p[1]*k])}
 function drawSnake(k,now){
   const base=spine(k),L=base.length;
   /* 距蛇头的弧长；身体沿地面固定的波形蜿蜒 */
@@ -256,17 +255,18 @@ function drawSnake(k,now){
 /* 兔子：逃离蛇头，每两拍跳一格 */
 function hop(q){
   if(!q)return;
-  const h=snake[0],gap=(a,b,m)=>{const d=Math.abs(a-b);return wrap?Math.min(d,m-d):d};
-  const far=p=>gap(p[0],h[0],W)+gap(p[1],h[1],H);
-  const open=p=>p[0]>=0&&p[1]>=0&&p[0]<W&&p[1]<H&&![...snake,...rocks,...foods,...gems,bonus].some(o=>o!==q&&same(o,p));
-  const around=p=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>{let a=p[0]+d[0],b=p[1]+d[1];if(wrap){a=(a+W)%W;b=(b+H)%H}return[a,b]}).filter(open);
-  if(Math.random()<(far(q)>7?.65:.15))return;
+  const m=mid(q),far=gap(m,head);
+  if(Math.random()<(far>7?.65:.15))return;
   let best=null,top=-1e9;
-  for(const p of around(q)){const v=(far(q)>7?0:far(p))+around(p).length*.4+Math.random()*1.6;if(v>top){top=v;best=p}}
+  for(let i=0;i<10;i++){const a=Math.random()*6.283;let nx=q[0]+Math.cos(a),ny=q[1]+Math.sin(a);
+    if(wrap){nx=(nx+W)%W;ny=(ny+H)%H}
+    if(nx<0||ny<0||nx>W-1||ny>H-1)continue;
+    const p=[nx+.5,ny+.5];
+    if(rocks.some(o=>gap(p,mid(o))<1)||gems.some(o=>gap(p,mid(o))<.9)||snake.some((o,j)=>j%4===0&&gap(p,o)<.8))continue;
+    const edge=wrap?0:Math.min(nx,ny,W-1-nx,H-1-ny,2);
+    const v=(far>7?0:gap(p,head)*2)+edge*.5+Math.random()*1.5;if(v>top){top=v;best=[nx,ny,Math.cos(a)]}}
   if(!best)return;
-  q.from=[q[0],q[1]];q.hopAt=performance.now();
-  if(best[0]!==q[0])q.face=(best[0]-q[0]+W)%W===1?1:-1;
-  q[0]=best[0];q[1]=best[1];
+  q.from=[q[0],q[1]];q.hopAt=performance.now();q.face=best[2]<0?-1:1;q[0]=best[0];q[1]=best[1];
 }
 /* 写实兔子：按毛色和姿势预先画成贴图 */
 const COATS={brown:['#a8845c','#6e5236','#e8d9bd'],grey:['#a19c93','#66625b','#e6e2da'],white:['#ebe7de','#b9b2a4','#ffffff'],gold:['#f0b82e','#a8720c','#fff0b0']};
@@ -351,22 +351,27 @@ function stone(p,k){
 function draw(){
   if(!ground||ground.width!==c.width)makeGround();
   const k=size/W,now=performance.now();
-  if(state==='run')frac=Math.min(1,(now-stepAt)/delay);
-  meals=meals.filter(m=>(now-m)/delay<snake.length);
+  meals=meals.filter(m=>(now-m)/delay<len);
   x.drawImage(ground,0,0,size,high);
   for(const p of rocks)stone(p,k);
   for(const q of gems)gem(q,k,now);
   for(const f of foods)rabbit(f,k,now,f.coat||(f.coat=['brown','grey','white'][Math.random()*3|0]));
   if(bonus&&(bonusLeft>10||bonusLeft%2))rabbit(bonus,k,now,'gold');
-  for(const a of[-1,0,1])for(const b of[-1,0,1]){
-    if((a||b)&&!wrap&&godLeft<=0&&!snake.some((p,i)=>i&&Math.abs(p[0]-snake[i-1][0])+Math.abs(p[1]-snake[i-1][1])>1))continue;
+  const xs=snake.map(p=>p[0]),ys=snake.map(p=>p[1]);
+  for(let a=-Math.floor((Math.max(...xs)+1)/W);a<=-Math.floor((Math.min(...xs)-1)/W);a++)
+  for(let b=-Math.floor((Math.max(...ys)+1)/H);b<=-Math.floor((Math.min(...ys)-1)/H);b++){
     x.save();x.translate(a*size,b*high);drawSnake(k,now);
     const ring=godLeft>0?'#c77dff':slowLeft>0?'#5ab8ff':null;
-    if(ring&&(godLeft>10||godLeft<=0||godLeft%2)){const p=spine(k)[0];x.strokeStyle=ring;x.lineWidth=k*.16;x.beginPath();x.arc(p[0],p[1],k*(.95+.1*Math.sin(now/90)),0,7);x.stroke()}
+    if(ring&&(godLeft>10||godLeft<=0||godLeft%2)){x.strokeStyle=ring;x.lineWidth=k*.16;x.beginPath();x.arc(head[0]*k,head[1]*k,k*(.95+.1*Math.sin(now/90)),0,7);x.stroke()}
     x.restore();
   }
 }
-function loop(){draw();requestAnimationFrame(loop)}
+let lastT=0;
+function loop(t){
+  const dt=Math.min(.05,Math.max(0,(t-lastT)/1000||0));lastT=t;
+  if(state==='run')update(dt);
+  draw();requestAnimationFrame(loop);
+}
 let barTimer;
 function bar(on){
   clearTimeout(barTimer);document.querySelector('header').classList.toggle('show',on);
@@ -379,52 +384,60 @@ function addScore(n){
   if(score>best){best=score;$('h').textContent=best;try{localStorage.setItem(bestKey(),best)}catch(e){}}
   navigator.vibrate&&navigator.vibrate(20);
 }
-function step(){
-  if(queue.length)dir=queue.shift();
-  const h=[snake[0][0]+dir[0],snake[0][1]+dir[1]];
-  if(wrap||godLeft>0){h[0]=(h[0]+W)%W;h[1]=(h[1]+H)%H}
-  const g=gems.findIndex(q=>same(h,q)),hit=foods.findIndex(f=>same(h,f)),eat=hit>=0,gold=same(h,bonus);
-  const body=eat?snake:snake.slice(0,-1);
-  if(h[0]<0||h[1]<0||h[0]>=W||h[1]>=H||godLeft<=0&&(body.some(p=>same(p,h))||rocks.some(p=>same(p,h)))){
-    beep([330,220,140],'sawtooth');navigator.vibrate&&navigator.vibrate(150);return end('游戏结束')}
-  tailPrev=snake[snake.length-1];stepAt=performance.now();frac=0;
-  snake.unshift(h);
-  if(!eat)snake.pop();else meals.push(stepAt);
-  if(gold){bonus=null;addScore(5);beep([880,1175,1568])}
-  else if(bonus&&--bonusLeft<=0)bonus=null;
-  if(godLeft>0)godLeft--;if(slowLeft>0)slowLeft--;if(cutLeft>0)cutLeft--;
-  if(eat){
-    addScore(1);beep([660,990]);
-    foods.splice(hit,1);place();if(!foods.length){draw();return end('通关了！')}
-    if(++eaten%5===0&&!bonus){bonus=freeCell();bonusLeft=40}
+function die(){beep([330,220,140],'sawtooth');navigator.vibrate&&navigator.vibrate(150);end('游戏结束')}
+function update(dt){
+  let dist=dt*1000/delay;
+  while(dist>1e-6&&state==='run'){const d=Math.min(.1,dist);dist-=d;move(d)}
+}
+function move(d){
+  /* 按最小转弯半径逐渐转向目标角度 */
+  const diff=Math.atan2(Math.sin(target-ang),Math.cos(target-ang)),max=d/.9;
+  ang+=Math.max(-max,Math.min(max,diff));dir=[Math.cos(ang),Math.sin(ang)];
+  trail.unshift(head.slice());head=[head[0]+dir[0]*d,head[1]+dir[1]*d];
+  if(wrap||godLeft>0){
+    const sx=head[0]<0?W:head[0]>=W?-W:0,sy=head[1]<0?H:head[1]>=H?-H:0;
+    if(sx||sy){head=[head[0]+sx,head[1]+sy];trail=trail.map(p=>[p[0]+sx,p[1]+sy])}
   }
-  if(++tick%2===0){foods.forEach(hop);hop(bonus)}
-  if(g>=0){const type=gems[g][2];addScore(GEMS[type].pts);beep([1319,1760],'sine');gems.splice(g,1);power(type);placeGems()}
-  delay=slowLeft>0?base*1.7:base;showFx();
-  draw();timer=setTimeout(step,delay);
+  bodyLen=Math.min(len-1,bodyLen+d);
+  let sum=0,i=1;for(;i<trail.length&&sum<len+1;i++)sum+=Math.hypot(trail[i][0]-trail[i-1][0],trail[i][1]-trail[i-1][1]);
+  trail.length=i;snake=points();travel+=d;tick=travel;frac=0;
+  if(!wrap&&godLeft<=0&&(head[0]<.3||head[1]<.3||head[0]>W-.3||head[1]>H-.3))return die();
+  if(godLeft<=0){
+    if(rocks.some(o=>gap(head,mid(o))<.75))return die();
+    for(let j=15;j<snake.length-2;j++)if(gap(head,snake[j])<.55)return die();
+  }
+  const hit=foods.findIndex(f=>gap(head,mid(f))<.9);
+  if(hit>=0){foods.splice(hit,1);len++;meals.push(performance.now());addScore(1);beep([660,990]);place();
+    if(++eaten%5===0&&!bonus){bonus=freeCell();bonusLeft=40}}
+  if(bonus&&gap(head,mid(bonus))<.9){bonus=null;len++;addScore(5);beep([880,1175,1568])}
+  const g=gems.findIndex(q=>gap(head,mid(q))<.8);
+  if(g>=0){const type=gems[g][2];addScore(GEMS[type].pts);beep([1319,1760],'sine');gems.splice(g,1);power(type);placeGems();snake=points();delay=slowLeft>0?base*1.7:base;showFx()}
+  /* 每爬过一格结算一次计时 */
+  while(travel-ticked>=1){ticked++;
+    if(godLeft>0)godLeft--;if(slowLeft>0)slowLeft--;if(cutLeft>0)cutLeft--;
+    if(bonus&&--bonusLeft<=0)bonus=null;
+    if(ticked%2===0){foods.forEach(hop);hop(bonus)}
+    delay=slowLeft>0?base*1.7:base;showFx();
+  }
 }
 function end(t){state='over';clearTimeout(timer);show(t,'本局得分 '+score,'再来一局')}
-function start(){if(state!=='paused'){grid();fit();reset();beep([523,784])}state='run';hide();clearTimeout(timer);const wait=delay*(1-frac);stepAt=performance.now()-delay*frac;timer=setTimeout(step,wait||delay)}
+function start(){if(state!=='paused'){grid();fit();reset();beep([523,784])}state='run';hide()}
 function pause(){if(state!=='run')return;state='paused';clearTimeout(timer);show('已暂停','得分 '+score,'继续')}
-function turn(a,b){
-  if(state!=='run')return;
-  const last=queue.length?queue[queue.length-1]:dir;
-  if(queue.length<2&&(a?!last[0]:!last[1]))queue.push([a,b]);
-}
-const dirs={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]};
-const keys={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',w:'u',s:'d',a:'l',d:'r'};
-addEventListener('keydown',e=>{if(keys[e.key]){e.preventDefault();turn(...dirs[keys[e.key]])}else if(e.code==='Space'){e.preventDefault();state==='run'?pause():start()}});
+const keys={ArrowUp:-Math.PI/2,ArrowDown:Math.PI/2,ArrowLeft:Math.PI,ArrowRight:0};
+addEventListener('keydown',e=>{if(e.key in keys){e.preventDefault();target=keys[e.key]}else if(e.code==='Space'){e.preventDefault();state==='run'?pause():start()}});
 let p0=null;const w=$('wrap');
 let fromTop=false;
 addEventListener('pointerdown',e=>{if(e.target.closest('header'))return;p0=[e.clientX,e.clientY];fromTop=e.clientY<110});
-addEventListener('pointermove',e=>{if(!p0)return;const a=e.clientX-p0[0],b=e.clientY-p0[1];if(Math.max(Math.abs(a),Math.abs(b))<18)return;
+addEventListener('pointermove',e=>{if(!p0)return;const a=e.clientX-p0[0],b=e.clientY-p0[1],d=Math.hypot(a,b);if(d<10)return;
   if(fromTop&&b>Math.abs(a)){if(b>36){bar(true);p0=null}return}
-  if(state==='run'&&-b>Math.abs(a))bar(false);
-  Math.abs(a)>Math.abs(b)?turn(Math.sign(a),0):turn(0,Math.sign(b));fromTop=false;p0=[e.clientX,e.clientY]});
+  if(state!=='run')return;
+  if(-b>Math.abs(a))bar(false);
+  fromTop=false;target=Math.atan2(b,a);
+  if(d>40)p0=[e.clientX-a*40/d,e.clientY-b*40/d]});
 addEventListener('pointerup',()=>p0=null);addEventListener('pointercancel',()=>p0=null);
 $('go').onclick=start;$('pause').onclick=pause;window.pauseGame=pause;
 function option(id,apply){$(id).onclick=()=>{const on=$(id).getAttribute('aria-pressed')!=='true';$(id).setAttribute('aria-pressed',on);apply(on)}}
-function restart(){clearTimeout(timer);state='ready';grid();fit();reset();loadBest();draw();show('贪吃蛇','滑动控制方向<br>游戏中从屏幕顶部下拉可显示分数和暂停','开始游戏')}
+function restart(){clearTimeout(timer);state='ready';grid();fit();reset();loadBest();draw();show('贪吃蛇','按住屏幕拖动，蛇头转向任意角度<br>游戏中从屏幕顶部下拉可显示分数和暂停','开始游戏')}
 option('wall',on=>{wrap=on;restart()});
 option('rock',on=>{useRocks=on;restart()});
 option('snd',on=>{sound=on;beep([660])});
